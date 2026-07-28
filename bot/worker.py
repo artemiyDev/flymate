@@ -4,13 +4,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timezone
 from logging.handlers import RotatingFileHandler
 from typing import Any
 
 import aiohttp
 from aiogram import Bot
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from dateutil import parser as dtparse
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from bot.settings import Settings
 from bot.db.engine import init_db_engine, get_sessionmaker, close_db_engine
 from bot.db.repo_subscriptions import SubscriptionsRepo
 from bot.db.repo_users import UsersRepo
+from bot.db.redis_client import delete_subscription_cache
 
 UTC = timezone.utc
 
@@ -94,6 +95,19 @@ def human_duration(minutes: int) -> str:
     """Форматирование длительности полёта в человекочитаемый вид."""
     h, m = divmod(int(minutes), 60)
     return f"{h}h {m:02d}m"
+
+
+def localized(language: str, russian: str, english: str) -> str:
+    return english if language == "en" else russian
+
+
+def transfers_text(count: int | None, language: str) -> str:
+    count = int(count or 0)
+    if language == "en":
+        return "Direct" if count == 0 else f"{count} transfer" if count == 1 else f"{count} transfers"
+    if count == 0:
+        return "Прямой"
+    return f"{count} пересадка" if count == 1 else f"{count} пересадки"
 
 
 def build_deeplink(aviasales_path: str | None, marker: str = "", language: str = "ru") -> str | None:
@@ -180,8 +194,6 @@ async def get_airline_name(rds: Redis, iata_code: str) -> str:
     return iata_code.upper()
 
 
-
-
 async def fetch_prices_for_month(session_http: aiohttp.ClientSession,
                                  base_url: str,
                                  token: str,
@@ -209,18 +221,28 @@ async def fetch_prices_for_month(session_http: aiohttp.ClientSession,
 
     logger.debug(f"Запрос к API: {origin}→{destination}, месяц={departure_month}, direct={direct}, currency={currency}")
 
-    async with session_http.get(API_BASE_URL, params=params, timeout=30) as r:
-        if r.status != 200:
-            text = await r.text()
-            logger.error(f"Aviasales API error {r.status}: {text}")
-            raise RuntimeError(f"Aviasales {r.status}: {text}")
-        data = await r.json()
-        offers_count = len(data.get("data", []))
-        logger.info(f"Получено {offers_count} предложений для {origin}→{destination} ({departure_month})")
-        return data.get("data", [])
+    retryable = {429, 500, 502, 503, 504}
+    for attempt in range(3):
+        async with session_http.get(base_url, params=params, timeout=30) as r:
+            if r.status == 200:
+                data = await r.json()
+                offers = data.get("data", [])
+                logger.info(
+                    "Получено %s предложений для %s→%s (%s)",
+                    len(offers), origin, destination, departure_month,
+                )
+                return offers
+            body = (await r.text())[:500]
+            logger.warning("Aviasales API error %s (attempt %s/3): %s", r.status, attempt + 1, body)
+            if r.status not in retryable or attempt == 2:
+                raise RuntimeError(f"Aviasales {r.status}: {body}")
+            retry_after = r.headers.get("Retry-After")
+            delay = float(retry_after) if retry_after and retry_after.isdigit() else 2**attempt
+        await asyncio.sleep(delay)
+    raise RuntimeError("Aviasales request exhausted retries")
 
 
-async def process_subscription(bot: Bot,
+async def process_subscription(bot: Bot,  # noqa: C901
                                rds: Redis,
                                session_db: AsyncSession,
                                http: aiohttp.ClientSession,
@@ -251,20 +273,41 @@ async def process_subscription(bot: Bot,
         origin_display = f"{origin_name} ({sub.origin})" if origin_name != sub.origin else sub.origin
         destination_display = f"{destination_name} ({sub.destination})" if destination_name != sub.destination else sub.destination
 
-        # Send notification to user
-        notification_text = (
-            f"⏰ <b>Подписка истекла и была автоматически удалена</b>\n\n"
-            f"🛫 {origin_display} → {destination_display}\n"
-            f"📅 Период поиска: {sub.range_from.strftime('%d.%m.%Y')} - {sub.range_to.strftime('%d.%m.%Y')}\n"
-            f"💰 Макс. цена: {sub.max_price} {sub.currency}\n\n"
-            f"Создайте новую подписку через /start, если хотите продолжить мониторинг цен."
+        price_limit = (
+            f"{sub.max_price} {sub.currency}"
+            if sub.max_price is not None
+            else localized(user_language, "без ограничения", "no limit")
+        )
+        notification_text = localized(
+            user_language,
+            (
+                f"⏰ <b>Подписка истекла и была автоматически удалена</b>\n\n"
+                f"🛫 {origin_display} → {destination_display}\n"
+                f"📅 Период поиска: {sub.range_from:%d.%m.%Y} - {sub.range_to:%d.%m.%Y}\n"
+                f"💰 Макс. цена: {price_limit}\n\n"
+                "Откройте FlyMate, чтобы создать новую подписку."
+            ),
+            (
+                f"⏰ <b>The alert expired and was removed automatically</b>\n\n"
+                f"🛫 {origin_display} → {destination_display}\n"
+                f"📅 Search period: {sub.range_from:%d.%m.%Y} - {sub.range_to:%d.%m.%Y}\n"
+                f"💰 Maximum price: {price_limit}\n\n"
+                "Open FlyMate to create a new alert."
+            ),
+        )
+        app_label = localized(user_language, "Открыть FlyMate", "Open FlyMate")
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[[
+                InlineKeyboardButton(text=f"✈️ {app_label}", web_app=WebAppInfo(url=settings.WEB_APP_URL))
+            ]]
         )
 
         try:
             await bot.send_message(
                 chat_id=sub.user_id,
                 text=notification_text,
-                parse_mode="HTML"
+                parse_mode="HTML",
+                reply_markup=keyboard,
             )
             logger.info(f"✉️ Подписка #{sub.id}: уведомление об истечении отправлено пользователю {sub.user_id}")
         except Exception as e:
@@ -272,6 +315,7 @@ async def process_subscription(bot: Bot,
 
         # Delete subscription from database
         await SubscriptionsRepo.delete(session_db, sub.id, sub.user_id)
+        await delete_subscription_cache(sub.id, rds)
         logger.info(f"🗑️ Подписка #{sub.id}: удалена из БД")
         return
 
@@ -299,7 +343,9 @@ async def process_subscription(bot: Bot,
 
         for f in offers:
             price = f.get("price")
-            if price is None or float(price) > float(sub.max_price):
+            if price is None:
+                continue
+            if sub.max_price is not None and float(price) > float(sub.max_price):
                 continue
 
             dep = f.get("departure_at")
@@ -430,8 +476,7 @@ async def process_subscription(bot: Bot,
             for idx, notif in enumerate(batch, 1):
                 dt = dtparse.isoparse(notif["dep"])
                 dt_txt = dt.strftime("%d.%m %H:%M")
-                transfers_txt = "Прямой" if notif["transfers"] == 0 else f"{notif['transfers']} пересадка" if notif[
-                                                                                                                  "transfers"] == 1 else f"{notif['transfers']} пересадки"
+                transfers_txt = transfers_text(notif["transfers"], user_language)
                 dur_txt = human_duration(notif["duration"] or 0)
 
                 # Get human-readable names from Redis
@@ -455,9 +500,11 @@ async def process_subscription(bot: Bot,
                     savings = notif["old_price"] - notif["new_price"]
                     savings_percent = (savings / notif["old_price"]) * 100
                     lines.append(f"📉 <b>-{savings:.2f} {sub.currency} (-{savings_percent:.1f}%)</b>")
-                    lines.append(f"   Было: {notif['old_price']} {sub.currency}")
+                    was_label = localized(user_language, "Было", "Was")
+                    lines.append(f"   {was_label}: {notif['old_price']} {sub.currency}")
                 else:
-                    lines.append("🆕 <b>Новое направление!</b>")
+                    new_label = localized(user_language, "Новая дата вылета!", "New departure date!")
+                    lines.append(f"🆕 <b>{new_label}</b>")
 
                 lines.extend([
                     f"🔁 {transfers_txt}",
@@ -465,25 +512,26 @@ async def process_subscription(bot: Bot,
                 ])
 
                 if notif["link"]:
-                    lines.append(f'<a href="{notif["link"]}">🔗 Купить билет</a>')
+                    buy_label = localized(user_language, "Купить билет", "Buy ticket")
+                    lines.append(f'<a href="{notif["link"]}">🔗 {buy_label}</a>')
                 if notif["search_link"]:
-                    lines.append(f'<a href="{notif["search_link"]}">🔎 Найти похожие</a>')
+                    search_label = localized(user_language, "Найти похожие", "Find similar")
+                    lines.append(f'<a href="{notif["search_link"]}">🔎 {search_label}</a>')
 
                 message_parts.append("\n".join(lines))
 
             # Объединяем все части в одно сообщение
             text = "\n".join(message_parts)
 
-            # Create inline keyboard with disable button
+            # Notifications contain no service actions: management lives in the Mini App.
+            app_label = localized(user_language, "Открыть FlyMate", "Open FlyMate")
             keyboard = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text="🔕 Отключить эту подписку",
-                            callback_data=f"disable_sub:{sub.id}"
-                        )
-                    ]
-                ]
+                inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text=f"✈️ {app_label}",
+                        web_app=WebAppInfo(url=f"{settings.WEB_APP_URL}?subscription={sub.id}"),
+                    )
+                ]]
             )
 
             try:
@@ -582,7 +630,7 @@ async def loop_worker():
         finally:
             logger.info("Завершение работы worker...")
             await close_db_engine()
-            await rds.close()
+            await rds.aclose()
             await bot.session.close()
             logger.info("Worker остановлен")
 

@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiClient, ApiError } from "./api";
+
+
+describe("ApiClient", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("sends Telegram initData in the authorization header", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ user_id: 1 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const client = new ApiClient("signed-init-data");
+    await client.me();
+
+    const [, options] = vi.mocked(fetch).mock.calls[0];
+    const headers = new Headers(options?.headers);
+    expect(headers.get("Authorization")).toBe("tma signed-init-data");
+  });
+
+  it("surfaces backend detail messages", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Unknown origin" }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const client = new ApiClient("signed-init-data");
+    await expect(client.subscriptions()).rejects.toEqual(
+      new ApiError("Unknown origin", 422),
+    );
+  });
+});

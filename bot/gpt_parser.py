@@ -87,7 +87,8 @@ def _build_prompt(user_text: str, today: date | None = None) -> str:
 {user_text}
 """
 
-async def parse_text_request(user_text: str) -> Optional[dict]:
+
+async def parse_text_request(user_text: str) -> Optional[dict]:  # noqa: C901
     """
     Парсит текстовый запрос пользователя через GPT API.
 

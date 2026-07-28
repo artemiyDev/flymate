@@ -1,20 +1,19 @@
-# bot/settings.py
+from __future__ import annotations
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import PostgresDsn, Field
-from typing import Optional
 
 
 class Settings(BaseSettings):
-    # Telegram
-    TG_TOKEN: str = Field(..., description="Telegram Bot Token")
+    """Application settings shared by the bot, API, and worker."""
 
-    # Aviasales (раскомментируешь, когда подключим API)
+    TG_TOKEN: str = Field(..., description="Telegram bot token")
+    WEB_APP_URL: str = Field("https://flymate.run.place", description="Public HTTPS Mini App URL")
+    TELEGRAM_AUTH_MAX_AGE_SECONDS: int = Field(86_400, ge=60)
+
     AVIASALES_API_TOKEN: str
+    TRAVELPAYOUTS_MARKER: str = ""
 
-    # Travelpayouts Partner Program
-    TRAVELPAYOUTS_MARKER: str = Field("", description="Travelpayouts affiliate marker ID for monetization")
-
-    # Database
     POSTGRES_USER: str
     POSTGRES_PASSWORD: str
     POSTGRES_DB: str
@@ -24,9 +23,6 @@ class Settings(BaseSettings):
 
     @property
     def DB_DSN(self) -> str:
-        """
-        Составляем DSN для asyncpg/SQLAlchemy.
-        """
         return (
             f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
@@ -38,21 +34,19 @@ class Settings(BaseSettings):
 
     @property
     def REDIS_DSN(self) -> str:
-        return f"redis://default:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/0"
+        credentials = f":{self.REDIS_PASSWORD}@" if self.REDIS_PASSWORD else ""
+        return f"redis://{credentials}{self.REDIS_HOST}:{self.REDIS_PORT}/0"
 
-
-    # Scheduler / Timezone
-    TIMEZONE: str = Field("Europe/Istanbul", description="Default timezone for scheduler and user TZ fallback")
-
-    # Logging
-    LOG_LEVEL: str = Field("INFO", description="Logging level")
-    WORKER_LOG_FILE: str = Field("worker.log", description="Worker log file path")
-
-    # Feature toggles
-    DEBUG: bool = Field(False, description="Enable debug mode")
+    API_HOST: str = "0.0.0.0"
+    API_PORT: int = 8000
+    FRONTEND_ORIGIN: str = "https://flymate.run.place"
+    TIMEZONE: str = "Europe/Istanbul"
+    LOG_LEVEL: str = "INFO"
+    WORKER_LOG_FILE: str = "worker.log"
+    DEBUG: bool = False
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=("bot/.env", ".env"),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",

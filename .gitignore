@@ -165,3 +165,6 @@ cython_debug/
 local_utils/
 .idea
 logs/
+frontend/node_modules/
+frontend/dist/
+db/backups/

@@ -1,117 +1,184 @@
-# bot/db/repo_subscriptions.py
-from datetime import datetime, timedelta, timezone
-from typing import Sequence, Optional
+from __future__ import annotations
 
-from sqlalchemy import select, update, delete, func
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any, Sequence
+
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import FlightSubscription
+from bot.db.models import FlightSubscription, User
 
 
-UTC = timezone.utc  # Use your own TZ if needed
+UTC = timezone.utc
 
 
 class SubscriptionsRepo:
+    @staticmethod
+    async def _sync_active_count(session: AsyncSession, user_id: int) -> None:
+        count = await session.scalar(
+            select(func.count(FlightSubscription.id)).where(
+                FlightSubscription.user_id == user_id,
+                FlightSubscription.active.is_(True),
+            )
+        )
+        await session.execute(
+            update(User).where(User.user_id == user_id).values(subs_active_cnt=int(count or 0))
+        )
+
     @staticmethod
     async def create(
         session: AsyncSession,
         *,
         user_id: int,
-        origin: str | None,
-        destination: str | None,
-        range_from,  # date
-        range_to,    # date
+        origin: str,
+        destination: str,
+        range_from: date,
+        range_to: date,
         direct: bool,
-        max_price: float,
+        max_price: Decimal | float | None,
         currency: str,
         check_interval_minutes: int = 5,
         active: bool = True,
     ) -> FlightSubscription:
-        sub = FlightSubscription(
+        subscription = FlightSubscription(
             user_id=user_id,
-            origin=origin,
-            destination=destination,
+            origin=origin.upper(),
+            destination=destination.upper(),
             range_from=range_from,
             range_to=range_to,
             direct=direct,
             max_price=max_price,
-            currency=currency,
+            currency=currency.upper(),
             check_interval_minutes=check_interval_minutes,
             active=active,
-            next_check_at=datetime.now(UTC),  # Let it be due immediately
+            next_check_at=datetime.now(UTC),
         )
-        session.add(sub)
-        await session.flush()  # To get id
-        return sub
+        session.add(subscription)
+        await session.flush()
+        await SubscriptionsRepo._sync_active_count(session, user_id)
+        return subscription
 
     @staticmethod
     async def list_by_user(session: AsyncSession, user_id: int) -> Sequence[FlightSubscription]:
-        res = await session.execute(
+        result = await session.execute(
             select(FlightSubscription)
             .where(FlightSubscription.user_id == user_id)
             .order_by(FlightSubscription.created_at.desc())
         )
-        return res.scalars().all()
+        return result.scalars().all()
 
     @staticmethod
-    async def set_active(session: AsyncSession, sub_id: int, active: bool) -> None:
-        await session.execute(
-            update(FlightSubscription)
-            .where(FlightSubscription.id == sub_id)
-            .values(active=active)
-        )
-
-    @staticmethod
-    async def bump_next_check(session: AsyncSession, sub_id: int) -> None:
-        # next = now + check_interval_minutes
-        res = await session.execute(
-            select(FlightSubscription.check_interval_minutes)
-            .where(FlightSubscription.id == sub_id)
-        )
-        interval = res.scalar_one()
-        await session.execute(
-            update(FlightSubscription)
-            .where(FlightSubscription.id == sub_id)
-            .values(
-                last_checked_at=datetime.now(UTC),
-                next_check_at=datetime.now(UTC) + timedelta(minutes=interval),
+    async def get_by_id(
+        session: AsyncSession, subscription_id: int, user_id: int
+    ) -> FlightSubscription | None:
+        result = await session.execute(
+            select(FlightSubscription).where(
+                FlightSubscription.id == subscription_id,
+                FlightSubscription.user_id == user_id,
             )
+        )
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def update_for_user(
+        session: AsyncSession,
+        subscription_id: int,
+        user_id: int,
+        values: dict[str, Any],
+    ) -> FlightSubscription | None:
+        subscription = await SubscriptionsRepo.get_by_id(session, subscription_id, user_id)
+        if subscription is None:
+            return None
+        searchable_fields = {
+            "origin",
+            "destination",
+            "range_from",
+            "range_to",
+            "direct",
+            "max_price",
+            "currency",
+        }
+        for field, value in values.items():
+            if field in searchable_fields:
+                if field in {"origin", "destination", "currency"} and value:
+                    value = value.upper()
+                setattr(subscription, field, value)
+        if searchable_fields.intersection(values):
+            subscription.next_check_at = datetime.now(UTC)
+        await session.flush()
+        return subscription
+
+    @staticmethod
+    async def set_active(
+        session: AsyncSession, subscription_id: int, user_id: int, active: bool
+    ) -> FlightSubscription | None:
+        subscription = await SubscriptionsRepo.get_by_id(session, subscription_id, user_id)
+        if subscription is None:
+            return None
+        subscription.active = active
+        if active:
+            subscription.next_check_at = datetime.now(UTC)
+        await session.flush()
+        await SubscriptionsRepo._sync_active_count(session, user_id)
+        return subscription
+
+    @staticmethod
+    async def bump_next_check(session: AsyncSession, subscription_id: int) -> None:
+        interval = await session.scalar(
+            select(FlightSubscription.check_interval_minutes).where(FlightSubscription.id == subscription_id)
+        )
+        if interval is None:
+            return
+        now = datetime.now(UTC)
+        await session.execute(
+            update(FlightSubscription)
+            .where(FlightSubscription.id == subscription_id)
+            .values(last_checked_at=now, next_check_at=now + timedelta(minutes=int(interval)))
         )
 
     @staticmethod
     async def fetch_due(session: AsyncSession, limit: int = 200) -> Sequence[FlightSubscription]:
         now = datetime.now(UTC)
-        res = await session.execute(
+        result = await session.execute(
             select(FlightSubscription)
-            .where(FlightSubscription.active.is_(True))
+            .join(User, User.user_id == FlightSubscription.user_id)
             .where(
-                (FlightSubscription.next_check_at.is_(None))
-                | (FlightSubscription.next_check_at <= now)
+                FlightSubscription.active.is_(True),
+                User.notifications_enabled.is_(True),
+                (FlightSubscription.next_check_at.is_(None)) | (FlightSubscription.next_check_at <= now),
             )
-            .order_by(FlightSubscription.next_check_at.is_(None).desc(),
-                      FlightSubscription.next_check_at.asc())
+            .order_by(
+                FlightSubscription.next_check_at.is_(None).desc(),
+                FlightSubscription.next_check_at.asc(),
+            )
             .limit(limit)
         )
-        return res.scalars().all()
+        return result.scalars().all()
 
     @staticmethod
-    async def update_max_price(session: AsyncSession, sub_id: int, user_id: int, max_price: float) -> bool:
-        """Update maximum price for subscription."""
-        res = await session.execute(
-            update(FlightSubscription)
-            .where(FlightSubscription.id == sub_id, FlightSubscription.user_id == user_id)
-            .values(max_price=max_price)
-            .returning(FlightSubscription.id)
+    async def update_max_price(
+        session: AsyncSession,
+        subscription_id: int,
+        user_id: int,
+        max_price: Decimal | float | None,
+    ) -> bool:
+        result = await SubscriptionsRepo.update_for_user(
+            session, subscription_id, user_id, {"max_price": max_price}
         )
-        row = res.first()
-        return row is not None
+        return result is not None
 
     @staticmethod
-    async def delete(session: AsyncSession, sub_id: int, user_id: int) -> int:
-        res = await session.execute(
+    async def delete(session: AsyncSession, subscription_id: int, user_id: int) -> int:
+        result = await session.execute(
             delete(FlightSubscription)
-            .where(FlightSubscription.id == sub_id, FlightSubscription.user_id == user_id)
+            .where(
+                FlightSubscription.id == subscription_id,
+                FlightSubscription.user_id == user_id,
+            )
             .returning(FlightSubscription.id)
         )
-        row = res.first()
-        return row[0] if row else 0
+        deleted_id = result.scalar_one_or_none()
+        if deleted_id is not None:
+            await SubscriptionsRepo._sync_active_count(session, user_id)
+        return int(deleted_id or 0)

@@ -1,72 +1,103 @@
-from typing import Optional
-from aiogram.types import User as TgUser
+from __future__ import annotations
+
+from typing import Any
+
+from aiogram.types import User as TelegramUser
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.dialects.postgresql import insert
 
 from bot.db.models import User
 
+
 class UsersRepo:
     @staticmethod
-    async def upsert_from_tg(session: AsyncSession, tg: TgUser, plan: str | None = None) -> User:
-        values = {
-            "user_id": tg.id,
-            "username": tg.username,
-            "first_name": tg.first_name,
-            "last_name": tg.last_name,
-            "language_code": getattr(tg, "language_code", None),
-            "is_premium": bool(getattr(tg, "is_premium", False)),
-        }
-        if plan:
-            values["plan"] = plan
-
-        stmt = insert(User).values(**values)
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[User.user_id],
-            set_={
-                "username": stmt.excluded.username,
-                "first_name": stmt.excluded.first_name,
-                "last_name": stmt.excluded.last_name,
-                "language_code": stmt.excluded.language_code,
-                "is_premium": stmt.excluded.is_premium,
-                **({"plan": stmt.excluded.plan} if plan else {}),
-            },
-        ).returning(User)
-
-        res = await session.execute(stmt)
-        row = res.scalar_one()
-        return row
+    async def upsert_identity(
+        session: AsyncSession,
+        *,
+        user_id: int,
+        username: str | None,
+        first_name: str | None,
+        last_name: str | None,
+        language_code: str | None,
+        is_premium: bool = False,
+        plan: str | None = None,
+    ) -> User:
+        user = await session.get(User, user_id)
+        if user is None:
+            language = (language_code or "ru")[:2]
+            if language not in {"ru", "en"}:
+                language = "ru"
+            user = User(
+                user_id=user_id,
+                username=username,
+                first_name=first_name,
+                last_name=last_name,
+                language_code=language_code,
+                language=language,
+                is_premium=is_premium,
+                plan=plan or "basic",
+            )
+            session.add(user)
+        else:
+            user.username = username
+            user.first_name = first_name
+            user.last_name = last_name
+            user.language_code = language_code
+            user.is_premium = is_premium
+            if plan is not None:
+                user.plan = plan
+        await session.flush()
+        return user
 
     @staticmethod
-    async def set_plan(session: AsyncSession, user_id: int, plan: str) -> None:
-        await session.execute(
-            update(User)
-            .where(User.user_id == user_id)
-            .values(plan=plan)
+    async def upsert_from_tg(session: AsyncSession, tg: TelegramUser, plan: str | None = None) -> User:
+        return await UsersRepo.upsert_identity(
+            session,
+            user_id=tg.id,
+            username=tg.username,
+            first_name=tg.first_name,
+            last_name=tg.last_name,
+            language_code=getattr(tg, "language_code", None),
+            is_premium=bool(getattr(tg, "is_premium", False)),
+            plan=plan,
         )
 
     @staticmethod
-    async def get(session: AsyncSession, user_id: int) -> Optional[User]:
-        res = await session.execute(select(User).where(User.user_id == user_id))
-        return res.scalar_one_or_none()
+    async def get(session: AsyncSession, user_id: int) -> User | None:
+        return await session.get(User, user_id)
 
     @staticmethod
-    async def get_language(session: AsyncSession, user_id: int) -> Optional[str]:
-        """Get user's chosen language."""
-        res = await session.execute(
-            select(User.language).where(User.user_id == user_id)
-        )
-        row = res.first()
-        return row[0] if row else None
+    async def get_language(session: AsyncSession, user_id: int) -> str | None:
+        result = await session.execute(select(User.language).where(User.user_id == user_id))
+        return result.scalar_one_or_none()
 
     @staticmethod
     async def set_language(session: AsyncSession, user_id: int, language: str) -> bool:
-        """Set user's language preference."""
-        res = await session.execute(
+        if language not in {"ru", "en"}:
+            return False
+        result = await session.execute(
+            update(User).where(User.user_id == user_id).values(language=language).returning(User.user_id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    @staticmethod
+    async def set_notifications_enabled(session: AsyncSession, user_id: int, enabled: bool) -> bool:
+        result = await session.execute(
             update(User)
             .where(User.user_id == user_id)
-            .values(language=language)
+            .values(notifications_enabled=enabled)
             .returning(User.user_id)
         )
-        row = res.first()
-        return row is not None
+        return result.scalar_one_or_none() is not None
+
+    @staticmethod
+    async def update_settings(session: AsyncSession, user_id: int, values: dict[str, Any]) -> User | None:
+        allowed: dict[str, Any] = {}
+        if "language" in values and values["language"] in {"ru", "en"}:
+            allowed["language"] = values["language"]
+        if "notifications_enabled" in values:
+            allowed["notifications_enabled"] = bool(values["notifications_enabled"])
+        if allowed:
+            await session.execute(update(User).where(User.user_id == user_id).values(**allowed))
+        await session.flush()
+        return await session.get(User, user_id)

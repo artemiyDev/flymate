@@ -1,37 +1,22 @@
-# Telegram Bot Framework
+# Telegram
 aiogram==3.22.0
-aiogram-dialog==2.4.0
 
-# Database
+# Web API
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# Database and migrations
 sqlalchemy==2.0.36
 asyncpg==0.30.0
 alembic==1.14.0
 
-# Redis
+# Redis and HTTP
 redis==5.2.0
-
-# HTTP Client
 aiohttp==3.11.11
 
-# Date & Time
-python-dateutil==2.9.0
-
-# Configuration
+# Date, configuration, and internationalization
+python-dateutil==2.9.0.post0
 pydantic==2.10.4
 pydantic-settings==2.7.0
-
-# Internationalization
 fluent-runtime==0.4.0
-
-# Testing
-pytest==8.3.4
-pytest-asyncio==0.24.0
-pytest-cov==6.0.0
-
-# Code Quality
-flake8==7.1.1
-black==24.10.0
-isort==5.13.2
-
-# Other
 python-dotenv==1.0.1

@@ -41,11 +41,11 @@ docker-compose.yml
 *.md
 CLAUDE.md
 
-# Tests
-test_*.py
-*_test.py
-tests/
-
 # Cache
 .cache/
 .pytest_cache/
+frontend/node_modules/
+frontend/dist/
+.coverage
+htmlcov/
+db/backups/
