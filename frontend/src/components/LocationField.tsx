@@ -91,7 +91,10 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
             >
               <strong>{location.code}</strong>
               <span>{location.name}</span>
-              <small>{location.country_code ?? copy[location.kind]}</small>
+              <small>
+                {location.kind === "city" ? copy.allAirports : copy.airport}
+                {location.country_code ? ` · ${location.country_code}` : ""}
+              </small>
             </button>
           ))}
         </div>

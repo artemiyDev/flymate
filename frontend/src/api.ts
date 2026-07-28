@@ -1,5 +1,6 @@
 import type {
   Location,
+  PriceSnapshot,
   Subscription,
   SubscriptionPayload,
   User,
@@ -75,6 +76,14 @@ export class ApiClient {
       method: "PATCH",
       body: JSON.stringify(values),
     });
+  }
+
+  refreshSubscription(id: number): Promise<Subscription> {
+    return this.request<Subscription>(`/subscriptions/${id}/refresh`, { method: "POST" });
+  }
+
+  priceHistory(id: number): Promise<PriceSnapshot[]> {
+    return this.request<PriceSnapshot[]>(`/subscriptions/${id}/history`);
   }
 
   deleteSubscription(id: number): Promise<void> {

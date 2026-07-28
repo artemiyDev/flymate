@@ -26,6 +26,23 @@ async def location_exists(session: AsyncSession, code: str) -> bool:
     return airport is not None
 
 
+async def location_name(session: AsyncSession, code: str, language: str) -> str:
+    normalized = code.upper()
+    city = await session.scalar(select(CityCode).where(CityCode.code == normalized))
+    if city is not None:
+        return city.name_en if language.strip() == "en" and city.name_en else city.name
+    airport = await session.scalar(
+        select(AirportCode).where(AirportCode.code == normalized)
+    )
+    if airport is not None:
+        return (
+            airport.name_en
+            if language.strip() == "en" and airport.name_en
+            else airport.name
+        )
+    return normalized
+
+
 async def search_locations(
     session: AsyncSession, query: str, language: str, limit: int = 12
 ) -> list[LocationRead]:

@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import App from "./App";
 
@@ -58,6 +58,8 @@ beforeEach(() => {
   );
 });
 
+afterEach(() => cleanup());
+
 
 it("loads the profile and shows the manual airport form without AI", async () => {
   render(<App />);
@@ -68,6 +70,16 @@ it("loads the profile and shows the manual airport form without AI", async () =>
   });
   expect(screen.queryByText("AI")).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: /быстрое заполнение/i })).not.toBeInTheDocument();
+});
+
+
+it("keeps advanced search controls collapsed by default", async () => {
+  render(<App />);
+  await screen.findByText("Ваши маршруты");
+  expect(screen.queryByLabelText("Пересадки")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Дополнительные настройки"));
+  expect(screen.getByLabelText("Пересадки")).toBeVisible();
+  expect(screen.getByLabelText("Вылет с")).not.toHaveValue(new Date().toISOString().slice(0, 10));
 });
 
 

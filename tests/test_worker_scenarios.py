@@ -6,7 +6,9 @@ from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
+from sqlalchemy import select
 
+from bot.db.models import NotificationOutbox, PriceSnapshot
 from bot.db.repo_subscriptions import SubscriptionsRepo
 from bot.db.repo_users import UsersRepo
 from bot.worker import process_subscription
@@ -63,7 +65,7 @@ async def test_expired_subscription_is_deleted(db_session):
 
 
 @pytest.mark.asyncio
-async def test_price_offer_sends_notification_with_web_app(db_session, monkeypatch):
+async def test_price_offer_queues_single_durable_notification(db_session, monkeypatch):
     subscription = await make_subscription(db_session)
     offer = {
         "origin": "MOW",
@@ -77,7 +79,11 @@ async def test_price_offer_sends_notification_with_web_app(db_session, monkeypat
         "destination": "AYT",
         "link": "/search/MOWAYT",
     }
-    monkeypatch.setattr("bot.worker.fetch_prices_for_month", AsyncMock(return_value=[offer]))
+    higher_offer = dict(offer, price=12500)
+    monkeypatch.setattr(
+        "app.services.prices.fetch_prices_for_month",
+        AsyncMock(return_value=[higher_offer, offer]),
+    )
     bot = SimpleNamespace(send_message=AsyncMock())
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await process_subscription(
@@ -92,7 +98,11 @@ async def test_price_offer_sends_notification_with_web_app(db_session, monkeypat
         ),
         subscription,
     )
-    assert bot.send_message.await_count == 1
-    keyboard = bot.send_message.await_args.kwargs["reply_markup"]
-    assert keyboard.inline_keyboard[0][0].web_app.url.startswith("https://flymate.run.place")
+    assert bot.send_message.await_count == 0
+    events = list((await db_session.execute(select(NotificationOutbox))).scalars())
+    snapshots = list((await db_session.execute(select(PriceSnapshot))).scalars())
+    assert len(events) == 1
+    assert events[0].payload["price"] == 10000
+    assert len(snapshots) == 1
+    assert float(subscription.current_price) == 10000
     await redis.aclose()

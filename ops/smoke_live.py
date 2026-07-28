@@ -128,11 +128,24 @@ def main() -> None:
                 "direct": True,
                 "max_price": None,
                 "currency": "RUB",
+                "active": False,
             },
         )
-        assert status == 201
+        assert status == 201 and subscription["active"] is False
         subscription_id = subscription["id"]
-        results.append("create=201")
+        results.append("safe-create=201")
+
+        status, refreshed = api_call(
+            "POST", f"/api/v1/subscriptions/{subscription_id}/refresh", init_data
+        )
+        assert status == 200 and refreshed["active"] is False
+        results.append("price-refresh=200")
+
+        status, history = api_call(
+            "GET", f"/api/v1/subscriptions/{subscription_id}/history", init_data
+        )
+        assert status == 200 and isinstance(history, list)
+        results.append("history=200")
 
         status, updated = api_call(
             "PATCH",

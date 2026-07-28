@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -57,7 +58,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/healthz")
     async def healthcheck() -> JSONResponse:
-        checks = {"database": False, "redis": False}
+        checks = {"database": False, "redis": False, "worker": False}
+        provider_last_success_at = None
         try:
             async with get_sessionmaker()() as session:
                 await session.execute(text("SELECT 1"))
@@ -65,13 +67,26 @@ def create_app() -> FastAPI:
         except Exception:
             logger.exception("Database healthcheck failed")
         try:
-            checks["redis"] = bool(await get_redis_client().ping())
+            redis = get_redis_client()
+            checks["redis"] = bool(await redis.ping())
+            raw_heartbeat = await redis.get("flymate:worker:heartbeat")
+            if raw_heartbeat:
+                heartbeat = datetime.fromisoformat(raw_heartbeat)
+                age = (datetime.now(timezone.utc) - heartbeat).total_seconds()
+                checks["worker"] = age <= settings.WORKER_HEARTBEAT_TTL_SECONDS
+            provider_last_success_at = await redis.get(
+                "flymate:provider:last_success_at"
+            )
         except Exception:
             logger.exception("Redis healthcheck failed")
         healthy = all(checks.values())
         return JSONResponse(
             status_code=200 if healthy else 503,
-            content={"status": "ok" if healthy else "degraded", "checks": checks},
+            content={
+                "status": "ok" if healthy else "degraded",
+                "checks": checks,
+                "provider_last_success_at": provider_last_success_at,
+            },
         )
 
     frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"

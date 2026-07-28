@@ -13,6 +13,9 @@ class Settings(BaseSettings):
 
     AVIASALES_API_TOKEN: str
     TRAVELPAYOUTS_MARKER: str = ""
+    PRICE_CACHE_TTL_SECONDS: int = Field(600, ge=60, le=3600)
+    WORKER_HEARTBEAT_TTL_SECONDS: int = Field(900, ge=120, le=3600)
+    WORKER_LOOP_SECONDS: int = Field(60, ge=10, le=300)
 
     POSTGRES_USER: str
     POSTGRES_PASSWORD: str

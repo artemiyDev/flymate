@@ -17,6 +17,10 @@ function formatDateTime(value: string | null, language: Language, fallback: stri
   return new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
+function routeLabel(name: string | null, code: string): string {
+  return name && name.toUpperCase() !== code ? `${name} (${code})` : code;
+}
+
 export default function App() {
   const [initData] = useState(() => telegramInitData());
   const client = useMemo(() => new ApiClient(initData, import.meta.env.DEV ? 10001 : undefined), [initData]);
@@ -122,9 +126,18 @@ export default function App() {
         {subscriptions.map((subscription) => (
           <article className={`subscription-card card ${subscription.active ? "" : "is-paused"}`} key={subscription.id}>
             <div className="card-top"><span className={`status ${subscription.active ? "active" : "paused"}`}>{subscription.active ? copy.active : copy.paused}</span><button className="text-button" onClick={() => setView({ name: "edit", subscription })}>{copy.edit}</button></div>
-            <div className="route"><strong>{subscription.origin}</strong><div className="flight-line"><span>✈</span></div><strong>{subscription.destination}</strong></div>
+            <div className="route"><strong>{routeLabel(subscription.origin_name, subscription.origin)}</strong><div className="flight-line"><span>✈</span></div><strong>{routeLabel(subscription.destination_name, subscription.destination)}</strong></div>
+            <div className={`price-result ${subscription.current_price == null ? "is-empty" : ""}`}>
+              <small>{copy.bestPrice}</small>
+              {subscription.current_price != null ? (
+                subscription.current_deeplink
+                  ? <a href={subscription.current_deeplink} target="_blank" rel="noreferrer">{subscription.current_price} {subscription.currency}</a>
+                  : <strong>{subscription.current_price} {subscription.currency}</strong>
+              ) : <span>{subscription.last_checked_at ? copy.noOffers : copy.searchingPrices}</span>}
+            </div>
             <div className="meta-grid">
-              <div><small>DATES</small><span>{formatDate(subscription.range_from, language)} — {formatDate(subscription.range_to, language)}</span></div>
+              <div><small>{copy.departure.toUpperCase()}</small><span>{formatDate(subscription.range_from, language)} — {formatDate(subscription.range_to, language)}</span></div>
+              {subscription.return_from && <div><small>{copy.returnFlight.toUpperCase()}</small><span>{formatDate(subscription.return_from, language)} — {formatDate(subscription.return_to!, language)}</span></div>}
               <div><small>{copy.budget.toUpperCase()}</small><span>{subscription.max_price == null ? copy.noLimit : `${subscription.max_price} ${subscription.currency}`}</span></div>
             </div>
             <div className="card-footer"><small>{copy.lastChecked}: {formatDateTime(subscription.last_checked_at, language, copy.never)}</small><button className="pill-button" onClick={() => void toggle(subscription)}>{subscription.active ? copy.pause : copy.resume}</button></div>

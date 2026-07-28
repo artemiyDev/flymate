@@ -35,4 +35,21 @@ describe("ApiClient", () => {
       new ApiError("Unknown origin", 422),
     );
   });
+
+  it("exposes refresh and persisted price history endpoints", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 7 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }))
+      .mockResolvedValueOnce(new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const client = new ApiClient("signed-init-data");
+    await client.refreshSubscription(7);
+    await client.priceHistory(7);
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/subscriptions/7/refresh");
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/subscriptions/7/history");
+  });
 });

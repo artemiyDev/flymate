@@ -40,13 +40,19 @@ button { color: inherit; }
 .status.active { color: #82efd9; background: rgba(85,214,190,.13); }
 .status.paused { color: #d2b986; background: rgba(210,185,134,.13); }
 .text-button, .danger-link { border: 0; padding: 6px; background: none; color: var(--accent); cursor: pointer; }
-.route { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; margin: 23px 2px; font-size: 25px; letter-spacing: .025em; }
+.route { display: grid; grid-template-columns: minmax(0, 1fr) 50px minmax(0, 1fr); align-items: center; gap: 10px; margin: 21px 2px 15px; font-size: 16px; line-height: 1.25; }
+.route strong { min-width: 0; overflow-wrap: anywhere; }
+.route strong:last-child { text-align: right; }
 .flight-line { position: relative; height: 1px; background: var(--line); text-align: center; }
 .flight-line span { position: relative; top: -13px; display: inline-block; padding: 4px 8px; color: var(--accent); background: var(--surface); transform: rotate(6deg); }
 .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
 .meta-grid > div { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 16px; background: rgba(255,255,255,.035); }
 .meta-grid small, .card-footer small { color: var(--muted); font-size: 10px; letter-spacing: .06em; }
 .meta-grid span { font-size: 14px; font-weight: 650; }
+.price-result { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin: 0 0 14px; padding: 13px 14px; border-radius: 15px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.price-result small { color: var(--muted); }
+.price-result strong, .price-result a { color: var(--accent); font-size: 19px; font-weight: 850; text-decoration: none; }
+.price-result.is-empty span { color: var(--muted); font-size: 13px; text-align: right; }
 .card-footer { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .pill-button { border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; background: transparent; font-size: 12px; cursor: pointer; }
 
@@ -83,6 +89,28 @@ select option { color: #111; }
 .button.ghost { border: 1px solid var(--line); background: transparent; }
 .danger-link { display: block; margin: 17px auto 0; color: var(--danger); }
 .settings-card { display: grid; gap: 18px; }
+.preset-row { display: flex; gap: 7px; overflow-x: auto; margin-top: 10px; scrollbar-width: none; }
+.preset-row button { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: 7px 11px; color: var(--muted); background: transparent; font-size: 12px; cursor: pointer; }
+.advanced-panel { margin-top: 17px; border-top: 1px solid var(--line); }
+.advanced-panel summary { padding: 16px 2px 2px; color: var(--accent); font-size: 13px; font-weight: 750; cursor: pointer; }
+.advanced-content { display: grid; gap: 17px; padding-top: 17px; }
+.field-group { display: grid; gap: 8px; }
+.field-group > span { color: var(--muted); font-size: 12px; font-weight: 650; }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 13px; background: rgba(255,255,255,.055); }
+.segmented button { border: 0; border-radius: 10px; padding: 10px; color: var(--muted); background: transparent; cursor: pointer; }
+.segmented button.selected { color: var(--text); background: var(--surface-strong); }
+.compact-gap { margin-top: 0; }
+.compact-switch { margin: 0; }
+.search-state { display: flex; align-items: center; gap: 9px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+.mini-loader { width: 17px; height: 17px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .75s linear infinite; }
+.notice-banner { margin-top: 14px; padding: 12px 14px; border-radius: 14px; color: var(--muted); background: rgba(255,255,255,.045); font-size: 13px; }
+.history-card { padding: 17px; }
+.history-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.history-heading h2 { margin: 0; font-size: 16px; }
+.history-heading strong { color: var(--accent); }
+.history-card p { margin: 15px 0 2px; color: var(--muted); font-size: 13px; }
+.history-card svg { width: 100%; height: 92px; margin-top: 12px; overflow: visible; }
+.history-card polyline { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .location-field { z-index: 2; }
 .suggestions { position: absolute; z-index: 10; top: calc(100% + 7px); left: 0; right: 0; max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-strong); box-shadow: 0 14px 28px rgba(0,0,0,.22); }
