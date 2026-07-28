@@ -20,7 +20,7 @@ jobs:
           script: |
             set -eu
             cd /home/flymate/flymate
-            git pull --ff-only origin main
+            git pull --ff-only https://github.com/artemiyDev/flymate.git main
             docker compose build api
             docker compose --profile tools run --rm --no-deps migrate
             docker compose up -d --no-deps api bot worker
