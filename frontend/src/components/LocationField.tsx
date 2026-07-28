@@ -17,6 +17,7 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
   const [query, setQuery] = useState(value);
   const [results, setResults] = useState<Location[]>([]);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const requestNumber = useRef(0);
 
   useEffect(() => setQuery(value), [value]);
@@ -24,10 +25,13 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
   useEffect(() => {
     if (query.trim().length < 2 || query === value) {
       setResults([]);
+      setOpen(false);
+      setLoading(false);
       return;
     }
     const currentRequest = ++requestNumber.current;
     const timer = window.setTimeout(async () => {
+      setLoading(true);
       try {
         const locations = await client.searchLocations(query.trim());
         if (currentRequest === requestNumber.current) {
@@ -35,7 +39,12 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
           setOpen(true);
         }
       } catch {
-        if (currentRequest === requestNumber.current) setResults([]);
+        if (currentRequest === requestNumber.current) {
+          setResults([]);
+          setOpen(true);
+        }
+      } finally {
+        if (currentRequest === requestNumber.current) setLoading(false);
       }
     }, 220);
     return () => window.clearTimeout(timer);
@@ -54,8 +63,12 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
         id={id}
         value={query}
         autoComplete="off"
-        placeholder="MOW"
+        placeholder={copy.locationPlaceholder}
         maxLength={80}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={`${id}-suggestions`}
         onFocus={() => results.length && setOpen(true)}
         onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onChange={(event) => {
@@ -63,9 +76,13 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
           onChange("");
         }}
       />
-      {open && results.length > 0 && (
-        <div className="suggestions" role="listbox">
-          {results.map((location) => (
+      {open && (
+        <div className="suggestions" role="listbox" id={`${id}-suggestions`}>
+          {loading ? (
+            <div className="suggestion-state">{copy.searchingLocations}</div>
+          ) : results.length === 0 ? (
+            <div className="suggestion-state">{copy.noLocations}</div>
+          ) : results.map((location) => (
             <button
               type="button"
               className="suggestion"
@@ -74,7 +91,7 @@ export function LocationField({ id, label, value, onChange, client, copy }: Prop
             >
               <strong>{location.code}</strong>
               <span>{location.name}</span>
-              <small>{copy[location.kind]}</small>
+              <small>{location.country_code ?? copy[location.kind]}</small>
             </button>
           ))}
         </div>

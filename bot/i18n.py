@@ -36,7 +36,7 @@ class FluentI18n:
         """Create FluentLocalization for given locale."""
         return FluentLocalization(
             [locale],
-            ["common.ftl", "subscriptions.ftl", "notifications.ftl"],
+            ["common.ftl", "notifications.ftl"],
             self.loader
         )
 

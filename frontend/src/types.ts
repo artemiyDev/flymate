@@ -46,13 +46,3 @@ export interface Location {
   kind: "city" | "airport";
   country_code: string | null;
 }
-
-export interface ParsedFlightRequest {
-  origin: string;
-  destination: string;
-  range_from: string;
-  range_to: string;
-  currency: Currency | null;
-  max_price: number | null;
-  direct: boolean | null;
-}

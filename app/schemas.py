@@ -23,6 +23,11 @@ class UserRead(BaseModel):
     notifications_enabled: bool
     subs_active_cnt: int
 
+    @field_validator("language", mode="before")
+    @classmethod
+    def normalize_language(cls, value: str) -> str:
+        return value.strip() if isinstance(value, str) else value
+
 
 class UserSettingsUpdate(BaseModel):
     language: Language | None = None
@@ -98,17 +103,3 @@ class LocationRead(BaseModel):
     name: str
     kind: Literal["city", "airport"]
     country_code: str | None
-
-
-class ParsedFlightRequest(BaseModel):
-    origin: str
-    destination: str
-    range_from: date
-    range_to: date
-    currency: Currency | None = None
-    max_price: Decimal | None = None
-    direct: bool | None = None
-
-
-class ParseRequest(BaseModel):
-    text: str = Field(min_length=4, max_length=500)

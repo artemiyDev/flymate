@@ -32,7 +32,8 @@ export default function App() {
     setLoading(true);
     setError("");
     try {
-      const [profile, alerts] = await Promise.all([client.authenticate(), client.subscriptions()]);
+      const profile = await client.authenticate();
+      const alerts = await client.subscriptions();
       setUser(profile);
       setSubscriptions(alerts);
       const requestedId = Number(new URLSearchParams(window.location.search).get("subscription"));
@@ -115,10 +116,10 @@ export default function App() {
 
       {error && <div className="error-banner" role="alert">{error}</div>}
 
-      <section className="subscription-list">
-        {subscriptions.length === 0 ? (
-          <div className="empty card"><div className="empty-icon">⌁</div><h2>{copy.emptyTitle}</h2><p>{copy.emptyText}</p></div>
-        ) : subscriptions.map((subscription) => (
+      {subscriptions.length === 0 ? (
+        <SubscriptionForm client={client} copy={copy} onSaved={refreshAndClose} />
+      ) : <section className="subscription-list">
+        {subscriptions.map((subscription) => (
           <article className={`subscription-card card ${subscription.active ? "" : "is-paused"}`} key={subscription.id}>
             <div className="card-top"><span className={`status ${subscription.active ? "active" : "paused"}`}>{subscription.active ? copy.active : copy.paused}</span><button className="text-button" onClick={() => setView({ name: "edit", subscription })}>{copy.edit}</button></div>
             <div className="route"><strong>{subscription.origin}</strong><div className="flight-line"><span>✈</span></div><strong>{subscription.destination}</strong></div>
@@ -129,9 +130,9 @@ export default function App() {
             <div className="card-footer"><small>{copy.lastChecked}: {formatDateTime(subscription.last_checked_at, language, copy.never)}</small><button className="pill-button" onClick={() => void toggle(subscription)}>{subscription.active ? copy.pause : copy.resume}</button></div>
           </article>
         ))}
-      </section>
+      </section>}
 
-      <button className="fab" onClick={() => setView({ name: "create" })}><span>＋</span>{copy.create}</button>
+      {subscriptions.length > 0 && <button className="fab" onClick={() => setView({ name: "create" })}><span>＋</span>{copy.create}</button>}
     </main>
   );
 }

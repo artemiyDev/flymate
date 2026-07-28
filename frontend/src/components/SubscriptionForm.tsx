@@ -11,7 +11,7 @@ interface Props {
   copy: Copy;
   subscription?: Subscription;
   onSaved: () => Promise<void>;
-  onCancel: () => void;
+  onCancel?: () => void;
 }
 
 function todayIso(): string {
@@ -28,38 +28,19 @@ export function SubscriptionForm({ client, copy, subscription, onSaved, onCancel
     max_price: subscription?.max_price ?? null,
     currency: subscription?.currency ?? "RUB",
   });
-  const [naturalText, setNaturalText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [parsing, setParsing] = useState(false);
   const [error, setError] = useState("");
 
   const update = <K extends keyof SubscriptionPayload>(key: K, value: SubscriptionPayload[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const parseNaturalText = async () => {
-    if (naturalText.trim().length < 4) return;
-    setParsing(true);
-    setError("");
-    try {
-      const parsed = await client.parseRequest(naturalText.trim());
-      setForm((current) => ({
-        ...current,
-        origin: parsed.origin,
-        destination: parsed.destination,
-        range_from: parsed.range_from,
-        range_to: parsed.range_to,
-        currency: parsed.currency ?? current.currency,
-        max_price: parsed.max_price,
-        direct: parsed.direct ?? current.direct,
-      }));
-      successHaptic();
-    } catch (reason) {
-      errorHaptic();
-      setError(reason instanceof Error ? reason.message : copy.appError);
-    } finally {
-      setParsing(false);
-    }
+  const swapLocations = () => {
+    setForm((current) => ({
+      ...current,
+      origin: current.destination,
+      destination: current.origin,
+    }));
   };
 
   const submit = async (event: FormEvent) => {
@@ -95,25 +76,16 @@ export function SubscriptionForm({ client, copy, subscription, onSaved, onCancel
 
   return (
     <section className="page form-page">
-      {!subscription && (
-        <div className="quick-fill card">
-          <div className="eyebrow">AI</div>
-          <h2>{copy.naturalTitle}</h2>
-          <textarea
-            value={naturalText}
-            placeholder={copy.naturalHint}
-            onChange={(event) => setNaturalText(event.target.value)}
-          />
-          <button className="button secondary" type="button" disabled={parsing} onClick={parseNaturalText}>
-            {parsing ? copy.parsing : copy.parse}
-          </button>
-        </div>
-      )}
+      <header className="form-heading">
+        <div className="eyebrow">{subscription ? copy.editRoute : copy.newRoute}</div>
+        <h1>{copy.searchTitle}</h1>
+        <p>{copy.searchHint}</p>
+      </header>
 
       <form className="card route-form" onSubmit={submit}>
         <div className="route-fields">
           <LocationField id="origin" label={copy.origin} value={form.origin} onChange={(v) => update("origin", v)} client={client} copy={copy} />
-          <div className="route-line" aria-hidden="true">→</div>
+          <button className="swap-button" type="button" aria-label={copy.swap} onClick={swapLocations}>⇄</button>
           <LocationField id="destination" label={copy.destination} value={form.destination} onChange={(v) => update("destination", v)} client={client} copy={copy} />
         </div>
 
@@ -162,7 +134,7 @@ export function SubscriptionForm({ client, copy, subscription, onSaved, onCancel
           <button className="button primary" type="submit" disabled={busy || !form.origin || !form.destination}>
             {copy.save}
           </button>
-          <button className="button ghost" type="button" onClick={onCancel}>{copy.cancel}</button>
+          {onCancel && <button className="button ghost" type="button" onClick={onCancel}>{copy.cancel}</button>}
         </div>
         {subscription && (
           <button className="danger-link" type="button" disabled={busy} onClick={remove}>{copy.delete}</button>

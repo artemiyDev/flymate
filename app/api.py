@@ -10,8 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.deps import get_current_user, get_db_session
 from app.schemas import (
     LocationRead,
-    ParsedFlightRequest,
-    ParseRequest,
     SubscriptionCreate,
     SubscriptionRead,
     SubscriptionUpdate,
@@ -23,7 +21,6 @@ from bot.db.models import FlightSubscription, User
 from bot.db.redis_client import delete_subscription_cache, get_redis_client
 from bot.db.repo_subscriptions import SubscriptionsRepo
 from bot.db.repo_users import UsersRepo
-from bot.gpt_parser import parse_text_request
 
 
 logger = logging.getLogger("flymate.api")
@@ -172,24 +169,3 @@ async def locations_search(
     session: AsyncSession = Depends(get_db_session),
 ) -> list[LocationRead]:
     return await search_locations(session, q, user.language)
-
-
-@router.post("/parse-flight-request", response_model=ParsedFlightRequest)
-async def parse_flight_request(
-    payload: ParseRequest, _: User = Depends(get_current_user)
-) -> ParsedFlightRequest:
-    parsed = await parse_text_request(payload.text)
-    if not parsed:
-        raise HTTPException(status_code=422, detail="Could not understand the flight request")
-    try:
-        return ParsedFlightRequest(
-            origin=parsed["departure"].upper(),
-            destination=parsed["destination"].upper(),
-            range_from=parsed["range_from"],
-            range_to=parsed["range_to"],
-            currency=parsed.get("currency"),
-            max_price=parsed.get("max_price"),
-            direct=parsed.get("direct"),
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail="Invalid parsed request") from exc

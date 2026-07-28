@@ -81,6 +81,14 @@ async def db_session() -> AsyncIterator[AsyncSession]:
                     city_code="MOW",
                     country_code="RU",
                 ),
+                AirportCode(
+                    id=2,
+                    code="ELF",
+                    name="Эль-Фашир",
+                    name_en="El Fasher Airport",
+                    city_code="ELF",
+                    country_code="SD",
+                ),
             ]
         )
         await session.commit()

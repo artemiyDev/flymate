@@ -97,9 +97,23 @@ def main() -> None:
         assert status == 200 and user["user_id"] == TEST_USER_ID
         results.append("auth=200")
 
+        status, user = api_call(
+            "PATCH", "/api/v1/me/settings", init_data, {"language": "ru"}
+        )
+        assert status == 200 and user["language"] == "ru"
+        status, user = api_call("POST", "/api/v1/auth/telegram", init_data)
+        assert status == 200 and user["language"] == "ru"
+        results.append("persisted-language=200")
+
         status, locations = api_call("GET", "/api/v1/locations/search?q=MOW", init_data)
         assert status == 200 and any(item["code"] == "MOW" for item in locations)
         results.append("locations=200")
+
+        status, airports = api_call(
+            "GET", "/api/v1/locations/search?q=sher", init_data
+        )
+        assert status == 200 and airports[0]["code"] == "SVO"
+        results.append("airport-ranking=200")
 
         start = date.today() + timedelta(days=7)
         status, subscription = api_call(

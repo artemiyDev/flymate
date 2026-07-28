@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from unittest.mock import AsyncMock
-
 import pytest
 
 
@@ -92,28 +90,14 @@ async def test_unknown_location_is_rejected(api_client, init_data_factory):
 
 
 @pytest.mark.asyncio
-async def test_location_search_and_parse(api_client, init_data_factory, monkeypatch):
-    headers = auth_headers(init_data_factory)
+async def test_location_search_covers_cities_and_airports(api_client, init_data_factory):
+    headers = {
+        "Authorization": f"tma {init_data_factory(language_code='ru')}"
+    }
     response = await api_client.get("/api/v1/locations/search?q=mos", headers=headers)
     assert response.status_code == 200
     assert response.json()[0]["code"] == "MOW"
-
-    monkeypatch.setattr(
-        "app.api.parse_text_request",
-        AsyncMock(
-            return_value={
-                "departure": "mow",
-                "destination": "ayt",
-                "range_from": (date.today() + timedelta(days=1)).isoformat(),
-                "range_to": (date.today() + timedelta(days=2)).isoformat(),
-                "currency": "RUB",
-                "max_price": 20000,
-                "direct": True,
-            }
-        ),
-    )
-    parsed = await api_client.post(
-        "/api/v1/parse-flight-request", headers=headers, json={"text": "Moscow to Antalya soon"}
-    )
-    assert parsed.status_code == 200
-    assert parsed.json()["origin"] == "MOW"
+    response = await api_client.get("/api/v1/locations/search?q=she", headers=headers)
+    assert response.status_code == 200
+    assert response.json()[0]["code"] == "SVO"
+    assert response.json()[0]["name"] == "Шереметьево"

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from unittest.mock import AsyncMock
-
 import pytest
+
+from bot.db.models import User
 
 from tests.test_api import auth_headers, subscription_payload
 
@@ -57,15 +57,23 @@ async def test_me_endpoint_and_debug_header(api_client, init_data_factory):
 
 
 @pytest.mark.asyncio
-async def test_parse_failures_are_reported(api_client, init_data_factory, monkeypatch):
-    headers = auth_headers(init_data_factory)
-    monkeypatch.setattr("app.api.parse_text_request", AsyncMock(return_value=None))
+async def test_existing_padded_language_is_normalized(
+    api_client, db_session, init_data_factory
+):
+    db_session.add(User(user_id=6501, language="ru   "))
+    await db_session.commit()
+
     response = await api_client.post(
-        "/api/v1/parse-flight-request", headers=headers, json={"text": "not a useful route"}
+        "/api/v1/auth/telegram", headers=auth_headers(init_data_factory, 6501)
     )
-    assert response.status_code == 422
-    monkeypatch.setattr("app.api.parse_text_request", AsyncMock(return_value={"departure": "MOW"}))
-    response = await api_client.post(
-        "/api/v1/parse-flight-request", headers=headers, json={"text": "still incomplete"}
-    )
-    assert response.status_code == 422
+
+    assert response.status_code == 200
+    assert response.json()["language"] == "ru"
+
+
+@pytest.mark.asyncio
+async def test_ai_parser_endpoint_is_absent_from_schema(api_client):
+    response = await api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    assert "/api/v1/parse-flight-request" not in response.json()["paths"]

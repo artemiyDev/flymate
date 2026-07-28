@@ -39,6 +39,8 @@ class UsersRepo:
             )
             session.add(user)
         else:
+            language = (user.language or "ru").strip()
+            user.language = language if language in {"ru", "en"} else "ru"
             user.username = username
             user.first_name = first_name
             user.last_name = last_name
@@ -69,7 +71,8 @@ class UsersRepo:
     @staticmethod
     async def get_language(session: AsyncSession, user_id: int) -> str | None:
         result = await session.execute(select(User.language).where(User.user_id == user_id))
-        return result.scalar_one_or_none()
+        language = result.scalar_one_or_none()
+        return language.strip() if language else None
 
     @staticmethod
     async def set_language(session: AsyncSession, user_id: int, language: str) -> bool:

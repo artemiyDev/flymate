@@ -36,7 +36,7 @@ class User(Base):
     first_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     language_code: Mapped[str | None] = mapped_column(Text, nullable=True)
-    language: Mapped[str] = mapped_column(CHAR(5), nullable=False, default="ru", server_default="ru")
+    language: Mapped[str] = mapped_column(String(5), nullable=False, default="ru", server_default="ru")
     is_premium: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     plan: Mapped[str] = mapped_column(Text, nullable=False, default="basic", server_default="basic")
     notifications_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")

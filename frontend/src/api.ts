@@ -1,6 +1,5 @@
 import type {
   Location,
-  ParsedFlightRequest,
   Subscription,
   SubscriptionPayload,
   User,
@@ -84,12 +83,5 @@ export class ApiClient {
 
   searchLocations(query: string): Promise<Location[]> {
     return this.request<Location[]>(`/locations/search?q=${encodeURIComponent(query)}`);
-  }
-
-  parseRequest(text: string): Promise<ParsedFlightRequest> {
-    return this.request<ParsedFlightRequest>("/parse-flight-request", {
-      method: "POST",
-      body: JSON.stringify({ text }),
-    });
   }
 }
