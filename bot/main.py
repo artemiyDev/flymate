@@ -13,6 +13,7 @@ from aiogram.types import (
     Message,
     WebAppInfo,
 )
+from app.incidents import IncidentReporter, stable_fingerprint
 
 from bot.db.engine import close_db_engine, get_sessionmaker, init_db_engine
 from bot.db.repo_users import UsersRepo
@@ -97,9 +98,19 @@ async def run() -> None:
     bot = Bot(token=settings.TG_TOKEN)
     dispatcher = Dispatcher()
     dispatcher.include_router(build_router(settings))
-    await configure_bot(bot, settings)
     try:
+        await configure_bot(bot, settings)
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
+    except Exception as exc:
+        await IncidentReporter(settings).report(
+            kind="bot_polling_failed",
+            title="Telegram-вход FlyMate остановился",
+            message="The FlyMate launcher bot stopped with an exception",
+            details={"exception_type": type(exc).__name__},
+            severity="critical",
+            fingerprint=stable_fingerprint("bot_polling_failed", type(exc).__name__),
+        )
+        raise
     finally:
         await bot.session.close()
         await close_db_engine()

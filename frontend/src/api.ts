@@ -5,6 +5,7 @@ import type {
   SubscriptionPayload,
   User,
 } from "./types";
+import { reportClientError } from "./telemetry";
 
 export class ApiError extends Error {
   constructor(
@@ -30,7 +31,20 @@ export class ApiClient {
       headers.set("X-Debug-Telegram-User", String(this.debugUserId));
     }
 
-    const response = await fetch(`/api/v1${path}`, { ...options, headers });
+    let response: Response;
+    try {
+      response = await fetch(`/api/v1${path}`, { ...options, headers });
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Network request failed";
+      void reportClientError({
+        kind: "api_network_error",
+        message,
+        path: `/api/v1${path}`,
+        status: 0,
+        stack: reason instanceof Error ? reason.stack : undefined,
+      });
+      throw new ApiError(message, 0);
+    }
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
       try {
@@ -38,6 +52,14 @@ export class ApiClient {
         if (typeof payload.detail === "string") message = payload.detail;
       } catch {
         // Keep the status-based fallback for non-JSON proxy errors.
+      }
+      if (response.status === 401 || response.status >= 500) {
+        void reportClientError({
+          kind: "api_response_error",
+          message,
+          path: `/api/v1${path}`,
+          status: response.status,
+        });
       }
       throw new ApiError(message, response.status);
     }

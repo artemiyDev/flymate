@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiClient, ApiError } from "./api";
+import { reportClientError } from "./telemetry";
+
+
+vi.mock("./telemetry", () => ({ reportClientError: vi.fn() }));
 
 
 describe("ApiClient", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
+    vi.mocked(reportClientError).mockReset();
   });
 
   it("sends Telegram initData in the authorization header", async () => {
@@ -51,5 +56,22 @@ describe("ApiClient", () => {
     await client.priceHistory(7);
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/subscriptions/7/refresh");
     expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/subscriptions/7/history");
+  });
+
+  it("reports user-visible network and server failures", async () => {
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Unavailable" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const client = new ApiClient("signed-init-data");
+
+    await expect(client.me()).rejects.toEqual(new ApiError("Failed to fetch", 0));
+    await expect(client.me()).rejects.toEqual(new ApiError("Unavailable", 503));
+
+    expect(reportClientError).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(reportClientError).mock.calls[0][0].kind).toBe("api_network_error");
+    expect(vi.mocked(reportClientError).mock.calls[1][0].status).toBe(503);
   });
 });

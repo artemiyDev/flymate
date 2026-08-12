@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     WORKER_LOG_FILE: str = "worker.log"
     DEBUG: bool = False
 
+    INCIDENT_ALERT_BOT_TOKEN: str = ""
+    INCIDENT_ALERT_CHAT_ID: str = ""
+    INCIDENT_ALERT_THREAD_ID: int | None = None
+    INCIDENT_ALERT_COOLDOWN_SECONDS: int = Field(900, ge=60, le=86_400)
+    EDGE_MONITOR_URL: str = "https://flymate.run.place"
+    EDGE_MONITOR_INTERVAL_SECONDS: int = Field(60, ge=15, le=3600)
+    EDGE_MONITOR_FAILURE_THRESHOLD: int = Field(2, ge=1, le=10)
+    EDGE_MONITOR_CERTIFICATE_WARNING_DAYS: int = Field(14, ge=3, le=45)
+
     model_config = SettingsConfigDict(
         env_file=("bot/.env", ".env"),
         env_file_encoding="utf-8",

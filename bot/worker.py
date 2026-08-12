@@ -10,6 +10,7 @@ from logging.handlers import RotatingFileHandler
 import aiohttp
 from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from app.incidents import incident_reporter, stable_fingerprint
 from dateutil import parser as dtparse
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -35,6 +36,10 @@ refresh_subscription_price = price_service.refresh_subscription_price
 
 def setup_logging(settings: Settings) -> None:
     log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
     formatter = logging.Formatter(
         fmt="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
@@ -171,8 +176,19 @@ async def _send_expired(
             parse_mode="HTML",
             reply_markup=keyboard,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception("Could not send expiry notice for subscription %s", subscription.id)
+        await incident_reporter.report(
+            kind="expiry_notification_failed",
+            title="Пользователь не получил сообщение FlyMate",
+            message="Could not send an expired-subscription notice",
+            details={
+                "subscription_id": subscription.id,
+                "exception_type": type(exc).__name__,
+            },
+            fingerprint=stable_fingerprint("expiry_notification_failed", type(exc).__name__),
+            redis=redis,
+        )
     await SubscriptionsRepo.delete(session, subscription.id, subscription.user_id)
     await delete_subscription_cache(subscription.id, redis)
 
@@ -301,6 +317,19 @@ async def _dispatch_event(
                 )
         await _metric(redis, "notifications_failed")
         logger.exception("Notification event %s failed", event.id)
+        await incident_reporter.report(
+            kind="price_notification_failed",
+            title="Пользователь не получил уведомление о цене",
+            message="Telegram delivery for a durable outbox event failed",
+            details={
+                "event_id": event.id,
+                "subscription_id": event.subscription_id,
+                "attempts": event.attempts,
+                "exception_type": type(exc).__name__,
+            },
+            fingerprint=stable_fingerprint("price_notification_failed", type(exc).__name__),
+            redis=redis,
+        )
         return
     async with session_factory() as session:
         async with session.begin():
@@ -365,10 +394,23 @@ async def loop_worker() -> None:
                                             settings,
                                             subscription,
                                         )
-                        except Exception:
+                        except Exception as exc:
                             await _metric(redis, "subscription_errors")
                             logger.exception(
                                 "Subscription %s processing failed", claimed.id
+                            )
+                            await incident_reporter.report(
+                                kind="subscription_processing_failed",
+                                title="Не выполнена проверка цены FlyMate",
+                                message="A due subscription could not be processed",
+                                details={
+                                    "subscription_id": claimed.id,
+                                    "exception_type": type(exc).__name__,
+                                },
+                                fingerprint=stable_fingerprint(
+                                    "subscription_processing_failed", type(exc).__name__
+                                ),
+                                redis=redis,
                             )
                     dispatched = await dispatch_outbox(
                         bot, redis, session_factory, settings
@@ -376,8 +418,18 @@ async def loop_worker() -> None:
                     logger.debug(
                         "Worker cycle: claimed=%s dispatched=%s", len(due), dispatched
                     )
-                except Exception:
+                except Exception as exc:
                     logger.exception("Worker cycle failed")
+                    await incident_reporter.report(
+                        kind="worker_cycle_failed",
+                        title="Фоновая проверка FlyMate остановилась с ошибкой",
+                        message="The worker cycle failed before completion",
+                        details={"exception_type": type(exc).__name__},
+                        fingerprint=stable_fingerprint(
+                            "worker_cycle_failed", type(exc).__name__
+                        ),
+                        redis=redis,
+                    )
                 await asyncio.sleep(settings.WORKER_LOOP_SECONDS)
         finally:
             await close_db_engine()

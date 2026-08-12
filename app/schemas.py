@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Currency = Literal["RUB", "USD", "EUR"]
 Language = Literal["ru", "en"]
 NotificationFrequency = Literal["instant", "daily"]
+ClientErrorKind = Literal[
+    "api_network_error",
+    "api_response_error",
+    "bootstrap_timeout",
+    "javascript_error",
+    "resource_error",
+    "unhandled_rejection",
+]
 
 
 class UserRead(BaseModel):
@@ -157,3 +165,17 @@ class PriceSnapshotRead(BaseModel):
     duration_minutes: int | None
     deeplink: str | None
     observed_at: datetime
+
+
+class ClientErrorReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: ClientErrorKind
+    message: str = Field(min_length=1, max_length=800)
+    path: str = Field(default="/", min_length=1, max_length=300)
+    status: int | None = Field(default=None, ge=0, le=599)
+    stack: str | None = Field(default=None, max_length=2500)
+    session_id: str | None = Field(default=None, max_length=80)
+    telegram_platform: str | None = Field(default=None, max_length=40)
+    telegram_version: str | None = Field(default=None, max_length=40)
+    online: bool | None = None

@@ -80,6 +80,37 @@ services:
     networks:
       - flymate-net
 
+  edge-monitor:
+    image: flymate-app:latest
+    container_name: flymate_edge_monitor
+    restart: unless-stopped
+    command: python ops/edge_monitor.py
+    env_file:
+      - bot/.env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      EDGE_MONITOR_URL: ${EDGE_MONITOR_URL:-https://flymate.run.place}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,time; from pathlib import Path; p=Path('/tmp/flymate-edge-monitor-heartbeat');
+          limit=int(os.getenv('EDGE_MONITOR_INTERVAL_SECONDS','60'))*3+30;
+          raise SystemExit(0 if p.exists() and time.time()-p.stat().st_mtime < limit else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    networks:
+      - flymate-net
+      - steam-network
+
   migrate:
     image: flymate-app:latest
     command: alembic upgrade head

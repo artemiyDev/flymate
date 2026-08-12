@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import fakeredis.aioredis
@@ -99,6 +100,9 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 @pytest_asyncio.fixture
 async def api_client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    now = datetime.now(timezone.utc).isoformat()
+    await redis.set("flymate:worker:heartbeat", now)
+    await redis.set("flymate:edge-monitor:heartbeat", now)
     app = create_app()
 
     async def session_override() -> AsyncIterator[AsyncSession]:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from unittest.mock import AsyncMock
+
 import pytest
 
 
@@ -101,3 +103,44 @@ async def test_location_search_covers_cities_and_airports(api_client, init_data_
     assert response.status_code == 200
     assert response.json()[0]["code"] == "SVO"
     assert response.json()[0]["name"] == "Шереметьево"
+
+
+@pytest.mark.asyncio
+async def test_client_error_is_logged_and_alerted_only_for_signed_telegram_user(
+    api_client, init_data_factory, monkeypatch
+):
+    from app.api import incident_reporter
+
+    report = AsyncMock(return_value=True)
+    monkeypatch.setattr(incident_reporter, "report", report)
+    payload = {
+        "kind": "bootstrap_timeout",
+        "message": "FlyMate did not render",
+        "path": "/",
+        "telegram_platform": "android",
+        "telegram_version": "11.0",
+        "online": True,
+    }
+
+    anonymous = await api_client.post("/api/v1/client-errors", json=payload)
+    signed = await api_client.post(
+        "/api/v1/client-errors",
+        headers=auth_headers(init_data_factory),
+        json=payload,
+    )
+
+    assert anonymous.status_code == 202
+    assert signed.status_code == 202
+    assert report.await_args_list[0].kwargs["notify"] is False
+    assert report.await_args_list[1].kwargs["notify"] is True
+    assert report.await_args_list[1].kwargs["details"]["telegram_user_id"] == 1001
+
+
+@pytest.mark.asyncio
+async def test_health_requires_a_fresh_edge_monitor_heartbeat(
+    api_client,
+):
+    response = await api_client.get("/api/healthz")
+
+    assert response.status_code == 200
+    assert response.json()["checks"]["edge_monitor"] is True

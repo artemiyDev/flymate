@@ -4,14 +4,17 @@ import logging
 
 import aiohttp
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import TelegramAuthError, validate_init_data
 from app.deps import get_current_user, get_db_session
+from app.incidents import anonymize_remote, incident_reporter, stable_fingerprint
 from app.schemas import (
+    ClientErrorReport,
     LocationRead,
     PriceSnapshotRead,
     SubscriptionCreate,
@@ -48,7 +51,7 @@ async def _validate_subscription_locations(
 
 
 async def _rate_limit(
-    redis: Redis, user_id: int, bucket: str, *, limit: int, window_seconds: int
+    redis: Redis, user_id: int | str, bucket: str, *, limit: int, window_seconds: int
 ) -> None:
     key = f"flymate:rate:{bucket}:{user_id}"
     try:
@@ -300,3 +303,67 @@ async def locations_search(
 ) -> list[LocationRead]:
     await _rate_limit(redis, user.user_id, "location-search", limit=60, window_seconds=60)
     return await search_locations(session, q, user.language)
+
+
+def _optional_telemetry_user_id(request: Request) -> int | None:
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("tma "):
+        return None
+    try:
+        return validate_init_data(
+            authorization[4:],
+            settings.TG_TOKEN,
+            max_age_seconds=settings.TELEGRAM_AUTH_MAX_AGE_SECONDS,
+        ).user_id
+    except TelegramAuthError:
+        return None
+
+
+@router.post("/client-errors", status_code=status.HTTP_202_ACCEPTED)
+async def collect_client_error(
+    payload: ClientErrorReport,
+    request: Request,
+    redis: Redis = Depends(get_redis),
+) -> Response:
+    remote = request.headers.get("x-real-ip")
+    if not remote and request.client:
+        remote = request.client.host
+    remote_id = anonymize_remote(remote) or "unknown"
+    await _rate_limit(
+        redis,
+        remote_id,
+        "client-error",
+        limit=20,
+        window_seconds=300,
+    )
+    user_id = _optional_telemetry_user_id(request)
+    details = {
+        "client_kind": payload.kind,
+        "path": payload.path,
+        "status": payload.status,
+        "stack": payload.stack,
+        "session_id": payload.session_id,
+        "telegram_platform": payload.telegram_platform,
+        "telegram_version": payload.telegram_version,
+        "online": payload.online,
+        "telegram_user_id": user_id,
+        "remote_id": remote_id,
+    }
+    fingerprint = stable_fingerprint(
+        "client_error",
+        payload.kind,
+        payload.path,
+        payload.status,
+        payload.message,
+    )
+    await incident_reporter.report(
+        kind=f"client_{payload.kind}",
+        title="Ошибка на устройстве пользователя",
+        message=payload.message,
+        details=details,
+        severity="error",
+        fingerprint=fingerprint,
+        redis=redis,
+        notify=user_id is not None,
+    )
+    return Response(status_code=status.HTTP_202_ACCEPTED)
