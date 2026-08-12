@@ -148,6 +148,7 @@ class EdgeMonitor:
         self.reporter = reporter
         self._fallback_failures = 0
         self._fallback_status = "unknown"
+        self._fallback_first_failure_at: datetime | None = None
 
     async def process(self, result: EdgeCheckResult) -> None:
         now = datetime.now(timezone.utc).isoformat()
@@ -157,13 +158,33 @@ class EdgeMonitor:
                 await self.redis.set("flymate:edge-monitor:consecutive-failures", "0")
                 await self.redis.set("flymate:edge-monitor:status", "ok")
                 await self.redis.set("flymate:edge-monitor:last_success_at", now)
+                await self.redis.delete("flymate:edge-monitor:first_failure_at")
                 consecutive = 0
+                failure_age = 0.0
             else:
                 consecutive = await self.redis.incr(
                     "flymate:edge-monitor:consecutive-failures"
                 )
                 await self.redis.set("flymate:edge-monitor:last_failure_at", now)
-                if consecutive >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD:
+                await self.redis.set(
+                    "flymate:edge-monitor:first_failure_at",
+                    now,
+                    ex=max(
+                        self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS * 4,
+                        self.config.EDGE_MONITOR_INTERVAL_SECONDS * 10,
+                    ),
+                    nx=True,
+                )
+                first_failure = await self.redis.get(
+                    "flymate:edge-monitor:first_failure_at"
+                )
+                failure_age = (
+                    datetime.now(timezone.utc) - datetime.fromisoformat(first_failure)
+                ).total_seconds()
+                if (
+                    consecutive >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD
+                    and failure_age >= self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS
+                ):
                     await self.redis.set("flymate:edge-monitor:status", "failed")
         except Exception:
             logger.warning("edge_monitor_state_redis_unavailable")
@@ -171,9 +192,20 @@ class EdgeMonitor:
             if result.ok:
                 self._fallback_failures = 0
                 self._fallback_status = "ok"
+                self._fallback_first_failure_at = None
+                failure_age = 0.0
             else:
                 self._fallback_failures += 1
-                if self._fallback_failures >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD:
+                current_time = datetime.now(timezone.utc)
+                if self._fallback_first_failure_at is None:
+                    self._fallback_first_failure_at = current_time
+                failure_age = (
+                    current_time - self._fallback_first_failure_at
+                ).total_seconds()
+                if (
+                    self._fallback_failures >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD
+                    and failure_age >= self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS
+                ):
                     self._fallback_status = "failed"
             consecutive = self._fallback_failures
 
@@ -203,12 +235,15 @@ class EdgeMonitor:
                 "url": self.config.EDGE_MONITOR_URL,
                 "consecutive_failures": consecutive,
                 "threshold": self.config.EDGE_MONITOR_FAILURE_THRESHOLD,
+                "failure_age_seconds": round(failure_age, 1),
+                "alert_after_seconds": self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS,
                 "probe": json.dumps(result.details, ensure_ascii=False, sort_keys=True),
             },
             severity="critical",
             fingerprint=stable_fingerprint("edge_check_failed", *result.failures),
             redis=self.redis,
             notify=consecutive >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD
+            and failure_age >= self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS
             and previous_status != "failed",
         )
 

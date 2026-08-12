@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     EDGE_MONITOR_URL: str = "https://flymate.run.place"
     EDGE_MONITOR_INTERVAL_SECONDS: int = Field(60, ge=15, le=3600)
     EDGE_MONITOR_FAILURE_THRESHOLD: int = Field(2, ge=1, le=10)
+    EDGE_MONITOR_ALERT_AFTER_SECONDS: int = Field(45, ge=0, le=3600)
     EDGE_MONITOR_CERTIFICATE_WARNING_DAYS: int = Field(14, ge=3, le=45)
 
     model_config = SettingsConfigDict(

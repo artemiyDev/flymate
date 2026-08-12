@@ -39,7 +39,12 @@ async def test_probe_checks_both_tls_versions_and_http(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_edge_alerts_after_threshold_and_reports_recovery():
-    config = settings.model_copy(update={"EDGE_MONITOR_FAILURE_THRESHOLD": 2})
+    config = settings.model_copy(
+        update={
+            "EDGE_MONITOR_FAILURE_THRESHOLD": 2,
+            "EDGE_MONITOR_ALERT_AFTER_SECONDS": 0,
+        }
+    )
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     reporter = IncidentReporter(config)
     reporter.report = AsyncMock(return_value=True)  # type: ignore[method-assign]
@@ -57,4 +62,26 @@ async def test_edge_alerts_after_threshold_and_reports_recovery():
 
     assert reporter.report.await_args_list[-1].kwargs["kind"] == "edge_recovered"
     assert await redis.get("flymate:edge-monitor:status") == "ok"
+    await redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_parallel_failures_cannot_skip_minimum_failure_duration():
+    config = settings.model_copy(
+        update={
+            "EDGE_MONITOR_FAILURE_THRESHOLD": 2,
+            "EDGE_MONITOR_ALERT_AFTER_SECONDS": 45,
+        }
+    )
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    reporter = IncidentReporter(config)
+    reporter.report = AsyncMock(return_value=True)  # type: ignore[method-assign]
+    monitor = EdgeMonitor(config, redis, reporter)
+    failure = EdgeCheckResult(ok=False, failures=["page_status_502"])
+
+    await monitor.process(failure)
+    await monitor.process(failure)
+
+    assert reporter.report.await_args_list[-1].kwargs["notify"] is False
+    assert await redis.get("flymate:edge-monitor:status") != "failed"
     await redis.aclose()
