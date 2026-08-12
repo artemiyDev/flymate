@@ -227,6 +227,10 @@ class EdgeMonitor:
             return
 
         failure_text = ", ".join(result.failures)
+        sustained_failure = (
+            consecutive >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD
+            and failure_age >= self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS
+        )
         await self.reporter.report(
             kind="edge_check_failed",
             title="Пограничная проверка FlyMate не прошла",
@@ -239,12 +243,10 @@ class EdgeMonitor:
                 "alert_after_seconds": self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS,
                 "probe": json.dumps(result.details, ensure_ascii=False, sort_keys=True),
             },
-            severity="critical",
+            severity="critical" if sustained_failure else "warning",
             fingerprint=stable_fingerprint("edge_check_failed", *result.failures),
             redis=self.redis,
-            notify=consecutive >= self.config.EDGE_MONITOR_FAILURE_THRESHOLD
-            and failure_age >= self.config.EDGE_MONITOR_ALERT_AFTER_SECONDS
-            and previous_status != "failed",
+            notify=sustained_failure and previous_status != "failed",
         )
 
 

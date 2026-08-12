@@ -55,7 +55,9 @@ async def test_edge_alerts_after_threshold_and_reports_recovery():
     await monitor.process(failure)
 
     assert reporter.report.await_args_list[0].kwargs["notify"] is False
+    assert reporter.report.await_args_list[0].kwargs["severity"] == "warning"
     assert reporter.report.await_args_list[1].kwargs["notify"] is True
+    assert reporter.report.await_args_list[1].kwargs["severity"] == "critical"
     assert await redis.get("flymate:edge-monitor:status") == "failed"
 
     await monitor.process(EdgeCheckResult(ok=True))
@@ -83,5 +85,6 @@ async def test_parallel_failures_cannot_skip_minimum_failure_duration():
     await monitor.process(failure)
 
     assert reporter.report.await_args_list[-1].kwargs["notify"] is False
+    assert reporter.report.await_args_list[-1].kwargs["severity"] == "warning"
     assert await redis.get("flymate:edge-monitor:status") != "failed"
     await redis.aclose()
